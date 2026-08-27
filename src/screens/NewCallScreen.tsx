@@ -10,12 +10,22 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db, ALUNO_ID } from '../firebase/config';
+
 
 export default function NewCallScreen() {
   // Estados: "caixinhas" que guardam o que o usuário digita
   // ou a foto que escolhe
   const [description, setDescription] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  // Endereço já convertido, pronto para exibir na tela
+  const [address, setAddress] = useState<string | null>(null);
+  // Controla o texto "Buscando localização..." enquanto aguardamos o GPS
+  const [loadingLocation, setLoadingLocation] = useState(false);
+
+  const [saving, setSaving] = useState(false);
 
   // Função para tirar foto com a câmera
   async function handleTakePhoto() {
@@ -44,10 +54,54 @@ export default function NewCallScreen() {
     }
   }
 
+  async function handleGetLocation() {
+    // 1. Pede permissão de localização em primeiro plano
+    const permission = await Location.requestForegroundPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert('Permissão negada', 'Precisamos da localização para o check-in.');
+      return;
+    }
+
+    setLoadingLocation(true);
+
+    try {
+      // 2. Verifica se o GPS do aparelho está ligado
+      const gpsAtivo = await Location.hasServicesEnabledAsync();
+      if (!gpsAtivo) {
+        Alert.alert('GPS desligado', 'Ative a localização do aparelho e tente novamente.');
+        return;
+      }
+
+      // 3. Captura latitude e longitude atuais
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      // 4. Reverse Geocoding: transforma coordenadas em endereço legível
+      const [local] = await Location.reverseGeocodeAsync({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      });
+
+      if (local) {
+        const enderecoFormatado = `${local.street ?? 'Endereço não identificado'}, ${local.city ?? ''} - ${local.region ?? ''}`;
+        setAddress(enderecoFormatado);
+      } else {
+        setAddress('Endereço não encontrado para esta coordenada.');
+      }
+    } catch (error) {
+      Alert.alert('Erro', 'Não foi possível obter a localização. Tente novamente.');
+    } finally {
+      setLoadingLocation(false);
+    }
+  }
+
   // Função para escolher uma foto da galeria
   async function handlePickFromGallery() {
     const permission =
       await ImagePicker.requestMediaLibraryPermissionsAsync();
+
 
     if (!permission.granted) {
       Alert.alert(
@@ -68,6 +122,29 @@ export default function NewCallScreen() {
       setPhotoUri(result.assets[0].uri);
     }
   }
+
+  async function handleCreateCall() {
+  setSaving(true);
+ 
+  try {
+    await addDoc(collection(db, 'alunos', ALUNO_ID, 'chamados'), {
+      description,
+      photoUri,
+      address,
+      status: 'aberto',
+      criadoEm: serverTimestamp(),
+    });
+ 
+    Alert.alert('Sucesso', 'Chamado registrado!');
+    setDescription('');
+    setPhotoUri(null);
+    setAddress(null);
+  } catch (error) {
+    Alert.alert('Erro', 'Não foi possível salvar o chamado. Tente novamente.');
+  } finally {
+    setSaving(false);
+  }
+}
 
   return (
     <ScrollView
@@ -117,7 +194,27 @@ export default function NewCallScreen() {
             Nenhuma foto anexada
           </Text>
         </View>
+
       )}
+      <Text style={styles.label}>Localização do chamado</Text>
+
+      {loadingLocation ? (
+        <Text style={styles.placeholderText}>Buscando localização...</Text>
+      ) : address ? (
+        <Text style={styles.addressText}>{address}</Text>
+      ) : (
+        <Text style={styles.placeholderText}>Nenhuma localização registrada</Text>
+      )}
+
+      <TouchableOpacity
+        style={[styles.button, styles.locationButton]}
+        onPress={handleGetLocation}
+        disabled={loadingLocation}
+      >
+        <Text style={styles.buttonText}>
+          {loadingLocation ? 'Buscando...' : 'Registrar localização'}
+        </Text>
+      </TouchableOpacity>
 
       <View style={styles.buttonRow}>
         <TouchableOpacity
@@ -139,24 +236,13 @@ export default function NewCallScreen() {
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity
-        style={[
-          styles.button,
-          styles.confirmButton,
-          !description && styles.disabledButton,
-        ]}
-        disabled={!description}
-        onPress={() =>
-          Alert.alert(
-            'Sucesso',
-            'Chamado registrado localmente!',
-          )
-        }
-      >
-        <Text style={styles.buttonText}>
-          Criar Chamado
-        </Text>
+        <TouchableOpacity
+          style={[styles.button, styles.confirmButton, (!description || saving) && styles.disabledButton]}
+          disabled={!description || saving}
+          onPress={handleCreateCall} >
+        <Text style={styles.buttonText}>{saving ? 'Salvando...' : 'Criar Chamado'}</Text>
       </TouchableOpacity>
+
     </ScrollView>
   );
 }
@@ -260,4 +346,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
   },
+  addressText: { fontSize: 14, color: '#333', marginBottom: 8 },
+  locationButton: { backgroundColor: '#00695c', marginBottom: 16 },
+
 });
