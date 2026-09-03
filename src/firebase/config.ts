@@ -17,4 +17,4 @@ export const db = getFirestore(app);
 // Identificador do aluno — usado para isolar os dados de cada
 // um dentro do mesmo projeto Firebase compartilhado da turma.
 // Cada aluno troca este valor pelo seu RA.
-export const ALUNO_ID = 'SEU_RA (exemplo: RA123456)';
+export const ALUNO_ID = 'SEU_RA (exemplo: RA2457064)';

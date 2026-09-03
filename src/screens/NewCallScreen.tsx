@@ -9,104 +9,117 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db, ALUNO_ID } from '../firebase/config';
 
+import {
+  addDoc,
+  collection,
+  serverTimestamp,
+} from 'firebase/firestore';
 
-export default function NewCallScreen() {
-  // Estados: "caixinhas" que guardam o que o usuário digita
-  // ou a foto que escolhe
+import { ALUNO_ID, db } from '../firebase/config';
+
+export default function NewCallScreen({ navigation }: any) {
   const [description, setDescription] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
-  // Endereço já convertido, pronto para exibir na tela
   const [address, setAddress] = useState<string | null>(null);
-  // Controla o texto "Buscando localização..." enquanto aguardamos o GPS
   const [loadingLocation, setLoadingLocation] = useState(false);
-
   const [saving, setSaving] = useState(false);
 
-  // Função para tirar foto com a câmera
+  // Tirar foto com a câmera
   async function handleTakePhoto() {
-    // 1. Pede permissão para usar a câmera
     const permission =
       await ImagePicker.requestCameraPermissionsAsync();
 
     if (!permission.granted) {
       Alert.alert(
         'Permissão negada',
-        'Precisamos da câmera para o chamado.',
+        'Precisamos da câmera para o chamado.'
       );
       return;
     }
 
-    // 2. Abre a câmera
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: true,
       aspect: [4, 3],
       quality: 0.7,
     });
 
-    // 3. Se o usuário não cancelou, salva o endereço (URI) da foto
     if (!result.canceled) {
       setPhotoUri(result.assets[0].uri);
     }
   }
 
+  // Obter localização atual
   async function handleGetLocation() {
-    // 1. Pede permissão de localização em primeiro plano
-    const permission = await Location.requestForegroundPermissionsAsync();
+    const permission =
+      await Location.requestForegroundPermissionsAsync();
 
     if (!permission.granted) {
-      Alert.alert('Permissão negada', 'Precisamos da localização para o check-in.');
+      Alert.alert(
+        'Permissão negada',
+        'Precisamos da localização para o check-in.'
+      );
       return;
     }
 
     setLoadingLocation(true);
 
     try {
-      // 2. Verifica se o GPS do aparelho está ligado
-      const gpsAtivo = await Location.hasServicesEnabledAsync();
+      const gpsAtivo =
+        await Location.hasServicesEnabledAsync();
+
       if (!gpsAtivo) {
-        Alert.alert('GPS desligado', 'Ative a localização do aparelho e tente novamente.');
+        Alert.alert(
+          'GPS desligado',
+          'Ative a localização do aparelho e tente novamente.'
+        );
         return;
       }
 
-      // 3. Captura latitude e longitude atuais
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const position =
+        await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
 
-      // 4. Reverse Geocoding: transforma coordenadas em endereço legível
-      const [local] = await Location.reverseGeocodeAsync({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
+      const [local] =
+        await Location.reverseGeocodeAsync({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
 
       if (local) {
-        const enderecoFormatado = `${local.street ?? 'Endereço não identificado'}, ${local.city ?? ''} - ${local.region ?? ''}`;
+        const enderecoFormatado =
+          `${local.street ?? 'Endereço não identificado'}, ` +
+          `${local.city ?? ''} - ${local.region ?? ''}`;
+
         setAddress(enderecoFormatado);
       } else {
-        setAddress('Endereço não encontrado para esta coordenada.');
+        setAddress(
+          'Endereço não encontrado para esta coordenada.'
+        );
       }
     } catch (error) {
-      Alert.alert('Erro', 'Não foi possível obter a localização. Tente novamente.');
+      Alert.alert(
+        'Erro',
+        'Não foi possível obter a localização. Tente novamente.'
+      );
     } finally {
       setLoadingLocation(false);
     }
   }
 
-  // Função para escolher uma foto da galeria
+  // Escolher foto da galeria
   async function handlePickFromGallery() {
     const permission =
       await ImagePicker.requestMediaLibraryPermissionsAsync();
 
-
     if (!permission.granted) {
       Alert.alert(
         'Permissão negada',
-        'Precisamos acessar suas fotos.',
+        'Precisamos acessar suas fotos.'
       );
       return;
     }
@@ -123,35 +136,56 @@ export default function NewCallScreen() {
     }
   }
 
+  // Criar chamado no Firebase
   async function handleCreateCall() {
-  setSaving(true);
- 
-  try {
-    await addDoc(collection(db, 'alunos', ALUNO_ID, 'chamados'), {
-      description,
-      photoUri,
-      address,
-      status: 'aberto',
-      criadoEm: serverTimestamp(),
-    });
- 
-    Alert.alert('Sucesso', 'Chamado registrado!');
-    setDescription('');
-    setPhotoUri(null);
-    setAddress(null);
-  } catch (error) {
-    Alert.alert('Erro', 'Não foi possível salvar o chamado. Tente novamente.');
-  } finally {
-    setSaving(false);
+    setSaving(true);
+
+    try {
+      await addDoc(
+        collection(
+          db,
+          'alunos',
+          ALUNO_ID,
+          'chamados'
+        ),
+        {
+          description,
+          photoUri,
+          address,
+          status: 'aberto',
+          criadoEm: serverTimestamp(),
+        }
+      );
+
+      Alert.alert(
+        'Sucesso',
+        'Chamado registrado!'
+      );
+
+      setDescription('');
+      setPhotoUri(null);
+      setAddress(null);
+
+      // Retorna para a lista de chamados
+      navigation.navigate('CallList');
+    } catch (error) {
+      Alert.alert(
+        'Erro',
+        'Não foi possível salvar o chamado. Tente novamente.'
+      );
+    } finally {
+      setSaving(false);
+    }
   }
-}
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
     >
-      <Text style={styles.title}>Novo Chamado</Text>
+      <Text style={styles.title}>
+        Novo Chamado
+      </Text>
 
       <Text style={styles.label}>
         Descrição do problema
@@ -169,9 +203,6 @@ export default function NewCallScreen() {
         Foto do equipamento
       </Text>
 
-      {/* Renderização condicional:
-          Se tem foto, mostra a imagem.
-          Se não, mostra o aviso. */}
       {photoUri ? (
         <View>
           <Image
@@ -194,31 +225,47 @@ export default function NewCallScreen() {
             Nenhuma foto anexada
           </Text>
         </View>
-
       )}
-      <Text style={styles.label}>Localização do chamado</Text>
+
+      <Text style={styles.label}>
+        Localização do chamado
+      </Text>
 
       {loadingLocation ? (
-        <Text style={styles.placeholderText}>Buscando localização...</Text>
+        <Text style={styles.placeholderText}>
+          Buscando localização...
+        </Text>
       ) : address ? (
-        <Text style={styles.addressText}>{address}</Text>
+        <Text style={styles.addressText}>
+          {address}
+        </Text>
       ) : (
-        <Text style={styles.placeholderText}>Nenhuma localização registrada</Text>
+        <Text style={styles.placeholderText}>
+          Nenhuma localização registrada
+        </Text>
       )}
 
       <TouchableOpacity
-        style={[styles.button, styles.locationButton]}
+        style={[
+          styles.button,
+          styles.locationButton,
+        ]}
         onPress={handleGetLocation}
         disabled={loadingLocation}
       >
         <Text style={styles.buttonText}>
-          {loadingLocation ? 'Buscando...' : 'Registrar localização'}
+          {loadingLocation
+            ? 'Buscando...'
+            : 'Registrar localização'}
         </Text>
       </TouchableOpacity>
 
       <View style={styles.buttonRow}>
         <TouchableOpacity
-          style={[styles.button, styles.cameraButton]}
+          style={[
+            styles.button,
+            styles.cameraButton,
+          ]}
           onPress={handleTakePhoto}
         >
           <Text style={styles.buttonText}>
@@ -227,7 +274,10 @@ export default function NewCallScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.button, styles.galleryButton]}
+          style={[
+            styles.button,
+            styles.galleryButton,
+          ]}
           onPress={handlePickFromGallery}
         >
           <Text style={styles.buttonText}>
@@ -236,13 +286,22 @@ export default function NewCallScreen() {
         </TouchableOpacity>
       </View>
 
-        <TouchableOpacity
-          style={[styles.button, styles.confirmButton, (!description || saving) && styles.disabledButton]}
-          disabled={!description || saving}
-          onPress={handleCreateCall} >
-        <Text style={styles.buttonText}>{saving ? 'Salvando...' : 'Criar Chamado'}</Text>
+      <TouchableOpacity
+        style={[
+          styles.button,
+          styles.confirmButton,
+          (!description || saving) &&
+            styles.disabledButton,
+        ]}
+        disabled={!description || saving}
+        onPress={handleCreateCall}
+      >
+        <Text style={styles.buttonText}>
+          {saving
+            ? 'Salvando...'
+            : 'Criar Chamado'}
+        </Text>
       </TouchableOpacity>
-
     </ScrollView>
   );
 }
@@ -346,7 +405,15 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
   },
-  addressText: { fontSize: 14, color: '#333', marginBottom: 8 },
-  locationButton: { backgroundColor: '#00695c', marginBottom: 16 },
 
+  addressText: {
+    fontSize: 14,
+    color: '#333',
+    marginBottom: 8,
+  },
+
+  locationButton: {
+    backgroundColor: '#00695c',
+    marginBottom: 16,
+  },
 });
