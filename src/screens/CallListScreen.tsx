@@ -1,7 +1,10 @@
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation';
+import { errorMessage, withTimeout } from '../utils/errors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -22,9 +25,12 @@ type Chamado = {
   status: string;
 };
 
-export default function CallListScreen({ navigation }: any) {
+export default function CallListScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'CallList'>) {
+  const insets = useSafeAreaInsets();
   const [chamados, setChamados] = useState<Chamado[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -32,6 +38,7 @@ export default function CallListScreen({ navigation }: any) {
 
       async function carregarChamados() {
         setLoading(true);
+        setError(null);
 
         try {
           const q = query(
@@ -39,13 +46,13 @@ export default function CallListScreen({ navigation }: any) {
             orderBy('criadoEm', 'desc')
           );
 
-          const snapshot = await getDocs(q);
+          const snapshot = await withTimeout(getDocs(q));
 
           const lista = snapshot.docs.map(
             (doc) =>
               ({
-                id: doc.id,
                 ...doc.data(),
+                id: doc.id,
               }) as Chamado
           );
 
@@ -54,6 +61,7 @@ export default function CallListScreen({ navigation }: any) {
           }
         } catch (error) {
           console.log('Erro ao carregar chamados', error);
+          if (ativo) setError(errorMessage(error));
         } finally {
           if (ativo) {
             setLoading(false);
@@ -66,7 +74,7 @@ export default function CallListScreen({ navigation }: any) {
       return () => {
         ativo = false;
       };
-    }, [])
+    }, [attempt])
   );
 
   if (loading) {
@@ -79,13 +87,19 @@ export default function CallListScreen({ navigation }: any) {
 
   return (
     <View style={styles.screen}>
+      {error && <View accessibilityRole="alert" style={styles.card}>
+        <Text>{error}</Text>
+        <TouchableOpacity onPress={() => setAttempt(value => value + 1)} style={{ paddingVertical: 16 }}>
+          <Text>Tentar novamente</Text>
+        </TouchableOpacity>
+      </View>}
       <FlatList
         data={chamados}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: 80 + insets.bottom }]}
         ListEmptyComponent={
           <Text style={styles.placeholderText}>
-            Nenhum chamado registrado ainda
+            {error ? 'Não foi possível atualizar os chamados.' : 'Nenhum chamado registrado ainda'}
           </Text>
         }
         renderItem={({ item }) => (
@@ -101,7 +115,7 @@ export default function CallListScreen({ navigation }: any) {
       />
 
       <TouchableOpacity
-        style={styles.newButton}
+        style={[styles.newButton, { bottom: 16 + insets.bottom }]}
         onPress={() => navigation.navigate('NewCall')}
       >
         <Text style={styles.newButtonText}>+ Novo Chamado</Text>

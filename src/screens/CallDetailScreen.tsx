@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation';
+import { errorMessage, withTimeout } from '../utils/errors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,16 +29,25 @@ type Chamado = {
   status: string;
 };
 
-export default function CallDetailScreen({ route }: any) {
+export default function CallDetailScreen({ route }: NativeStackScreenProps<RootStackParamList, 'CallDetail'>) {
+  const insets = useSafeAreaInsets();
   const { chamadoId } = route.params;
 
   const [chamado, setChamado] = useState<Chamado | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [photoFailed, setPhotoFailed] = useState(false);
 
   useEffect(() => {
+    let active = true;
     async function carregarChamado() {
       setLoading(true);
+      setError(null);
+      setChamado(null);
+      setPhotoFailed(false);
 
       try {
         const referencia = doc(
@@ -45,7 +58,8 @@ export default function CallDetailScreen({ route }: any) {
           chamadoId
         );
 
-        const snapshot = await getDoc(referencia);
+        const snapshot = await withTimeout(getDoc(referencia));
+        if (!active) return;
 
         if (snapshot.exists()) {
           setChamado(snapshot.data() as Chamado);
@@ -56,6 +70,8 @@ export default function CallDetailScreen({ route }: any) {
           );
         }
       } catch (error) {
+        if (!active) return;
+        setError(errorMessage(error));
         console.log(
           'Erro ao carregar chamado:',
           error
@@ -63,21 +79,23 @@ export default function CallDetailScreen({ route }: any) {
 
         Alert.alert(
           'Erro',
-          'Não foi possível carregar o chamado.'
+          errorMessage(error)
         );
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     carregarChamado();
-  }, [chamadoId]);
+    return () => { active = false; };
+  }, [chamadoId, attempt]);
 
   async function mudarStatus(novoStatus: string) {
-    if (!chamado) {
+    if (!chamado || savingRef.current) {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
 
     try {
@@ -105,9 +123,10 @@ export default function CallDetailScreen({ route }: any) {
 
       Alert.alert(
         'Erro',
-        'Não foi possível alterar o status.'
+        errorMessage(error)
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -123,7 +142,10 @@ export default function CallDetailScreen({ route }: any) {
   if (!chamado) {
     return (
       <View style={styles.center}>
-        <Text>Chamado não encontrado.</Text>
+        <Text>{error ?? "Chamado não encontrado."}</Text>
+        <TouchableOpacity onPress={() => setAttempt(value => value + 1)} style={{ padding: 16 }}>
+          <Text>Tentar novamente</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -131,7 +153,7 @@ export default function CallDetailScreen({ route }: any) {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}
     >
       <Text style={styles.title}>
         Detalhes do Chamado
@@ -160,7 +182,9 @@ export default function CallDetailScreen({ route }: any) {
               Foto
             </Text>
 
+            {photoFailed && <Text>Esta foto não está mais disponível. Fotos antigas podem existir apenas no aparelho de origem.</Text>}
             <Image
+              onError={() => setPhotoFailed(true)}
               source={{
                 uri: chamado.photoUri,
               }}

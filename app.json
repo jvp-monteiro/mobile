@@ -30,7 +30,15 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Permita o acesso à localização para registrar o local do chamado."
+          "locationWhenInUsePermission": "Permita o acesso à localização para registrar o local do chamado."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Permita usar a câmera para fotografar o equipamento.",
+          "photosPermission": "Permita selecionar uma foto para o chamado.",
+          "microphonePermission": false
         }
       ]
     ]

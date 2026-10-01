@@ -1,4 +1,9 @@
-import React, { useState } from 'react';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation';
+import { errorMessage, withTimeout } from '../utils/errors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { preparePhoto } from '../utils/photos';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -21,53 +26,57 @@ import {
 
 import { ALUNO_ID, db } from '../firebase/config';
 
-export default function NewCallScreen({ navigation }: any) {
+export default function NewCallScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'NewCall'>) {
+  const insets = useSafeAreaInsets();
   const [description, setDescription] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const savingRef = useRef(false);
+  const pickingRef = useRef(false);
+  const locationRef = useRef(false);
 
-  // Tirar foto com a câmera
-  async function handleTakePhoto() {
-    const permission =
-      await ImagePicker.requestCameraPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        'Permissão negada',
-        'Precisamos da câmera para o chamado.'
-      );
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.7,
-    });
-
-    if (!result.canceled) {
-      setPhotoUri(result.assets[0].uri);
+  async function pickPhoto(camera: boolean) {
+    if (pickingRef.current || savingRef.current) return;
+    pickingRef.current = true;
+    setPicking(true);
+    try {
+      if (camera) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          Alert.alert('Permissão negada', 'Autorize a câmera nas configurações do celular.');
+          return;
+        }
+      }
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.7,
+      };
+      const result = camera ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+      if (!result.canceled && result.assets[0]) {
+        setPhotoUri(await preparePhoto(result.assets[0].uri));
+      }
+    } catch (error) {
+      Alert.alert('Não foi possível anexar a foto', errorMessage(error));
+    } finally {
+      pickingRef.current = false;
+      setPicking(false);
     }
   }
 
   // Obter localização atual
   async function handleGetLocation() {
-    const permission =
-      await Location.requestForegroundPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        'Permissão negada',
-        'Precisamos da localização para o check-in.'
-      );
-      return;
-    }
-
+    if (locationRef.current || savingRef.current) return;
+    locationRef.current = true;
     setLoadingLocation(true);
-
     try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permissão negada', 'Autorize a localização nas configurações do celular.');
+        return;
+      }
       const gpsAtivo =
         await Location.hasServicesEnabledAsync();
 
@@ -80,26 +89,20 @@ export default function NewCallScreen({ navigation }: any) {
       }
 
       const position =
-        await Location.getCurrentPositionAsync({
+        await withTimeout(Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
-        });
+        }));
 
-      const [local] =
-        await Location.reverseGeocodeAsync({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        });
-
-      if (local) {
-        const enderecoFormatado =
-          `${local.street ?? 'Endereço não identificado'}, ` +
-          `${local.city ?? ''} - ${local.region ?? ''}`;
-
-        setAddress(enderecoFormatado);
-      } else {
-        setAddress(
-          'Endereço não encontrado para esta coordenada.'
-        );
+      const coordinates = `${position.coords.latitude.toFixed(6)}, ${position.coords.longitude.toFixed(6)}`;
+      setAddress(coordinates);
+      try {
+        const [local] = await withTimeout(Location.reverseGeocodeAsync(position.coords), 10000);
+        if (local) {
+          setAddress([local.street, local.streetNumber, local.city ?? local.subregion, local.region]
+            .filter(Boolean).join(', ') || coordinates);
+        }
+      } catch {
+        // As coordenadas continuam disponíveis quando a busca de endereço falha.
       }
     } catch (error) {
       Alert.alert(
@@ -107,37 +110,20 @@ export default function NewCallScreen({ navigation }: any) {
         'Não foi possível obter a localização. Tente novamente.'
       );
     } finally {
+      locationRef.current = false;
       setLoadingLocation(false);
-    }
-  }
-
-  // Escolher foto da galeria
-  async function handlePickFromGallery() {
-    const permission =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        'Permissão negada',
-        'Precisamos acessar suas fotos.'
-      );
-      return;
-    }
-
-    const result =
-      await ImagePicker.launchImageLibraryAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.7,
-      });
-
-    if (!result.canceled) {
-      setPhotoUri(result.assets[0].uri);
     }
   }
 
   // Criar chamado no Firebase
   async function handleCreateCall() {
+    if (savingRef.current || pickingRef.current || locationRef.current) return;
+    const text = description.trim();
+    if (!text) {
+      Alert.alert('Descrição obrigatória', 'Descreva o problema antes de salvar.');
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
 
     try {
@@ -149,7 +135,7 @@ export default function NewCallScreen({ navigation }: any) {
           'chamados'
         ),
         {
-          description,
+          description: text,
           photoUri,
           address,
           status: 'aberto',
@@ -167,13 +153,14 @@ export default function NewCallScreen({ navigation }: any) {
       setAddress(null);
 
       // Retorna para a lista de chamados
-      navigation.navigate('CallList');
+      navigation.goBack();
     } catch (error) {
       Alert.alert(
         'Erro',
-        'Não foi possível salvar o chamado. Tente novamente.'
+        errorMessage(error)
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -181,7 +168,8 @@ export default function NewCallScreen({ navigation }: any) {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}
+      keyboardShouldPersistTaps="handled"
     >
       <Text style={styles.title}>
         Novo Chamado
@@ -196,6 +184,8 @@ export default function NewCallScreen({ navigation }: any) {
         placeholder="Ex.: Notebook não liga..."
         value={description}
         onChangeText={setDescription}
+        editable={!saving}
+        maxLength={5000}
         multiline
       />
 
@@ -211,6 +201,7 @@ export default function NewCallScreen({ navigation }: any) {
           />
 
           <TouchableOpacity
+            disabled={saving || picking}
             onPress={() => setPhotoUri(null)}
             style={styles.removeButton}
           >
@@ -251,7 +242,7 @@ export default function NewCallScreen({ navigation }: any) {
           styles.locationButton,
         ]}
         onPress={handleGetLocation}
-        disabled={loadingLocation}
+        disabled={loadingLocation || saving}
       >
         <Text style={styles.buttonText}>
           {loadingLocation
@@ -266,7 +257,8 @@ export default function NewCallScreen({ navigation }: any) {
             styles.button,
             styles.cameraButton,
           ]}
-          onPress={handleTakePhoto}
+          onPress={() => pickPhoto(true)}
+          disabled={picking || saving}
         >
           <Text style={styles.buttonText}>
             Câmera
@@ -278,7 +270,8 @@ export default function NewCallScreen({ navigation }: any) {
             styles.button,
             styles.galleryButton,
           ]}
-          onPress={handlePickFromGallery}
+          onPress={() => pickPhoto(false)}
+          disabled={picking || saving}
         >
           <Text style={styles.buttonText}>
             Galeria
@@ -290,10 +283,10 @@ export default function NewCallScreen({ navigation }: any) {
         style={[
           styles.button,
           styles.confirmButton,
-          (!description || saving) &&
+          (!description.trim() || saving || picking || loadingLocation) &&
             styles.disabledButton,
         ]}
-        disabled={!description || saving}
+        disabled={!description.trim() || saving || picking || loadingLocation}
         onPress={handleCreateCall}
       >
         <Text style={styles.buttonText}>
@@ -378,17 +371,18 @@ const styles = StyleSheet.create({
   },
 
   button: {
-    flex: 1,
     borderRadius: 8,
     padding: 14,
     alignItems: 'center',
   },
 
   cameraButton: {
+    flex: 1,
     backgroundColor: '#1565c0',
   },
 
   galleryButton: {
+    flex: 1,
     backgroundColor: '#6a1b9a',
   },
 
